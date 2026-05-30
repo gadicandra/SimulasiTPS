@@ -376,7 +376,9 @@ class Renderer {
         this.ctx = canvas.getContext('2d');
         this.sim = sim;
         this.resize();
-        window.addEventListener('resize', () => this.resize());
+        // Setel ulang ukuran buffer mengosongkan kanvas, jadi gambar ulang.
+        // Penting saat rotasi layar di HP/tablet agar denah kantin tidak hilang.
+        window.addEventListener('resize', () => { this.resize(); this.draw(); });
     }
 
     resize() {
@@ -393,7 +395,7 @@ class Renderer {
 
         // Sejajarkan controls-bar dengan kursi paling kiri
         const cols      = this.sim.params.cols || 10;
-        const pad       = 40;
+        const pad       = Math.max(14, Math.min(40, this.W * 0.05));
         const cw        = w - pad * 2;
         const cellW     = cw / cols;
         const padTop    = pad + 30 + 10;
@@ -413,7 +415,7 @@ class Renderer {
         const ctx = this.ctx, W = this.W, H = this.H;
         const { rows, cols } = this.sim.params;
         const counterH  = 30;
-        const pad       = 40;
+        const pad       = Math.max(14, Math.min(40, W * 0.05));
         const padTop    = pad + counterH + 10;
         const cw        = W - pad * 2;
         const ch        = H - pad - padTop;

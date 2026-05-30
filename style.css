@@ -45,7 +45,9 @@ main {
     margin: 0 auto;
     padding: 1.5rem 3rem;
     display: grid;
-    grid-template-columns: 1fr 260px;
+    /* minmax(0, …) lets the track shrink below the canvas's intrinsic width;
+       without it the canvas forces the column wider than the viewport. */
+    grid-template-columns: minmax(0, 1fr) 260px;
     gap: 3rem;
     align-items: stretch;
 }
@@ -58,7 +60,7 @@ h2 { font-size: 0.8rem;  font-weight: 600; margin-bottom: 0.5rem; }
 h3 { font-size: 0.8rem;  margin-bottom: 0.3rem; }
 
 /* ── Canvas ──────────────────────────────────────────────────────────────── */
-#canteen-canvas { width: 100%; display: block; }
+#canteen-canvas { width: 100%; max-width: 100%; display: block; }
 
 /* ── Controls bar ────────────────────────────────────────────────────────── */
 .controls-bar {
@@ -361,17 +363,65 @@ footer {
     color: #888;
 }
 
+/* Scroll container so wide tables never blow out the layout on small screens */
+.table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
 /* ── Responsive ──────────────────────────────────────────────────────────── */
+
+/* Laptop / small desktop — trim the generous horizontal padding */
 @media (max-width: 1200px) {
+    main        { padding: 1.5rem 1.5rem; gap: 2rem; }
+    .charts     { padding: 0 1.5rem 2.5rem; grid-template-columns: repeat(2, 1fr); }
+    .model      { padding: 0.5rem 1.5rem 2.5rem; }
     .model-grid { grid-template-columns: repeat(2, 1fr); }
-    .charts     { grid-template-columns: repeat(2, 1fr); }
 }
 
+/* Tablet — stack the sidebar under the simulation, but tile its sections
+   so parameters use the full width instead of one tall column */
 @media (max-width: 900px) {
-    main        { grid-template-columns: 1fr; padding: 1rem; }
-    .sidebar    { padding-top: 0; }
-    .charts     { grid-template-columns: 1fr; padding: 0 1rem 1.5rem; }
-    .mc-charts  { grid-template-columns: 1fr; }
+    main        { grid-template-columns: minmax(0, 1fr); padding: 1rem; gap: 1.5rem; }
+    .sidebar    {
+        padding-top: 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 1rem 1.5rem;
+    }
+    .sidebar section { margin-bottom: 0; }
+    .charts     { grid-template-columns: repeat(2, 1fr); padding: 0 1rem 1.5rem; }
+    .mc-charts  { grid-template-columns: repeat(2, 1fr); }
     .model      { padding: 0 1rem 1.5rem; }
-    .model-grid { grid-template-columns: 1fr; }
+    .model-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Phone — single column everywhere, tighter spacing, bigger touch targets */
+@media (max-width: 600px) {
+    header        { padding: 1.25rem 1rem 0.5rem; }
+    header h1     { font-size: 1.15rem; line-height: 1.3; }
+    header p      { font-size: 0.72rem; }
+
+    main          { gap: 1.25rem; }
+    .main-content { gap: 1.5rem; }
+
+    .sidebar      { grid-template-columns: 1fr; gap: 1.25rem; }
+
+    .charts       { grid-template-columns: 1fr; }
+    .mc-charts    { grid-template-columns: 1fr; }
+    .chart-box    { height: 200px; }
+    .model-grid   { grid-template-columns: 1fr; }
+
+    /* Wrap the control bar so speed buttons + progress don't get crushed */
+    .controls-bar { gap: 0.6rem 0.75rem; margin-top: -14px; }
+    .progress     { flex-basis: 100%; order: 5; }
+
+    /* Comfortable tap targets on coarse pointers */
+    .mode         { padding: 0.5rem 1rem; font-size: 0.8rem; }
+    button        { padding: 0.45rem 0.6rem; }
+    .speed        { padding: 0.4rem 0.55rem; }
+}
+
+/* Slightly larger slider thumbs wherever touch is the primary input */
+@media (pointer: coarse) {
+    input[type="range"] { height: 4px; }
+    input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; }
+    input[type="range"]::-moz-range-thumb     { width: 18px; height: 18px; }
 }
