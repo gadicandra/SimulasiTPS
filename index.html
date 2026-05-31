@@ -17,8 +17,7 @@
 <body>
 
     <header>
-        <h1>Simulasi Pengisian Tempat Duduk Kantin</h1>
-        <p>Model Stokastik &mdash; Multinomial Logit, Erlang &amp; Zero-Truncated Poisson</p>
+        <h1>Simulasi Pengisian Tempat Duduk Kantin SGLC dengan Model Stokastik</h1>
         <div class="mode-toggle">
             <button class="mode active" data-mode="live">Simulasi Langsung</button>
             <button class="mode" data-mode="mc">Monte Carlo</button>
@@ -39,35 +38,57 @@
                         <button class="speed" data-speed="5">5×</button>
                         <button class="speed" data-speed="10">10×</button>
                     </div>
-                    <div class="progress"><div class="progress-fill" id="progress-fill"></div></div>
+                    <div class="progress">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
                 </div>
             </section>
 
             <section class="mc-area mc-only" id="mc-area">
                 <h2>Monte Carlo &mdash; Replikasi</h2>
-                <p class="mc-note">Menjalankan banyak replikasi <em>headless</em> memakai parameter di panel samping, lalu melaporkan rata-rata &plusmn; 95% selang kepercayaan (CI). Ubah parameter atau seed lalu jalankan ulang untuk membandingkan.</p>
-                <div class="param">
-                    <label>Jumlah Replikasi (N) <strong id="val-mc-n">100</strong></label>
-                    <input type="range" id="mc-n" min="10" max="1000" step="10" value="100">
-                </div>
+                <p class="mc-note">Menjalankan banyak replikasi <em>headless</em> memakai parameter di panel samping,
+                    lalu melaporkan rata-rata &plusmn; 95% selang kepercayaan (CI). Ubah parameter atau seed lalu
+                    jalankan ulang untuk membandingkan.</p>
                 <button id="btn-mc-run" class="run-btn">Jalankan</button>
                 <p class="mc-meta" id="mc-meta"></p>
                 <div class="table-scroll">
                     <table class="mc-table">
-                        <thead><tr><th>Metrik</th><th>Rata-rata</th><th>95% CI</th><th>Std</th></tr></thead>
-                        <tbody id="mc-tbody"><tr><td colspan="4" class="muted">Belum dijalankan.</td></tr></tbody>
+                        <thead>
+                            <tr>
+                                <th>Metrik</th>
+                                <th>Rata-rata</th>
+                                <th>95% CI</th>
+                                <th>Std</th>
+                            </tr>
+                        </thead>
+                        <tbody id="mc-tbody">
+                            <tr>
+                                <td colspan="4" class="muted">Belum dijalankan.</td>
+                            </tr>
+                        </tbody>
                     </table>
+                </div>
+
+                <!-- Grafik Monte Carlo -->
+                <div class="charts mc-charts" style="margin-top: 2.5rem;">
+                    <div>
+                        <h2>Sebaran Okupansi Puncak antar-Run</h2>
+                        <div class="chart-box"><canvas id="chart-mc-peak"></canvas></div>
+                    </div>
+                    <div>
+                        <h2>Sebaran Laju Penolakan antar-Run</h2>
+                        <div class="chart-box"><canvas id="chart-mc-rej"></canvas></div>
+                    </div>
                 </div>
             </section>
         </div>
 
         <aside class="sidebar">
 
-            <!-- Parameter Kedatangan -->
             <section>
-                <h2>Parameter Kedatangan</h2>
+                <h2>Parameter</h2>
                 <div class="param">
-                    <label>Laju Kedatangan (λ) <strong id="val-arrival">2.0</strong> romb/mnt</label>
+                    <label>Laju Kedatangan (λ) <strong id="val-arrival">2.0</strong> rombongan/min</label>
                     <input type="range" id="param-arrival" min="0.5" max="4" step="0.1" value="2.0">
                 </div>
                 <div class="param">
@@ -79,42 +100,29 @@
                     <input type="range" id="param-group" min="0.5" max="3.5" step="0.1" value="1.5">
                 </div>
                 <div class="param">
-                    <label>Kapasitas Antrian <strong id="val-maxqueue">15</strong> romb</label>
+                    <label>Kapasitas Antrian <strong id="val-maxqueue">15</strong> rombongan</label>
                     <input type="range" id="param-maxqueue" min="0" max="50" step="1" value="15">
                 </div>
-            </section>
-
-            <!-- Parameter Meja & Preferensi -->
-            <section>
-                <h2>Parameter Preferensi Meja</h2>
                 <div class="param">
-                    <label>Bonus Tepi (vs Tengah) <strong id="val-edge">2.0</strong></label>
-                    <input type="range" id="param-edge" min="0" max="5" step="0.1" value="2.0">
+                    <label>Bonus Tepi Atas (Dekat Penjual) <strong id="val-seller-bonus">2.0</strong></label>
+                    <input type="range" id="param-seller-bonus" min="0" max="5" step="0.1" value="2.0">
                 </div>
                 <div class="param">
-                    <label>Bonus Tepi Atas (vs Bawah) <strong id="val-top-bonus">0.5</strong></label>
-                    <input type="range" id="param-top-bonus" min="0" max="2" step="0.1" value="0.5">
+                    <label>Bonus Colokan <strong id="val-socket-bonus">3.2</strong></label>
+                    <input type="range" id="param-socket-bonus" min="0" max="5" step="0.1" value="3.2">
                 </div>
                 <div class="param">
-                    <label>Bonus Colokan <strong id="val-socket-bonus">1.2</strong></label>
-                    <input type="range" id="param-socket-bonus" min="0" max="3" step="0.1" value="1.2">
-                </div>
-                <div class="param">
-                    <label>Penalti Keramaian <strong id="val-crowd-penalty">0.8</strong></label>
-                    <input type="range" id="param-crowd-penalty" min="0" max="3" step="0.1" value="0.8">
-                </div>
-            </section>
-
-            <!-- Parameter Durasi & Seed -->
-            <section>
-                <h2>Parameter Lainnya</h2>
-                <div class="param">
-                    <label>Durasi Makan μ <strong id="val-duration">20</strong> mnt &nbsp;<span class="tag-dist">Erlang(3)</span></label>
+                    <label>Durasi Makan μ <strong id="val-duration">20</strong> mnt &nbsp;<span
+                            class="tag-dist">Erlang(3)</span></label>
                     <input type="range" id="param-duration" min="10" max="60" step="1" value="20">
                 </div>
                 <div class="param">
                     <label>Seed RNG <strong id="val-seed">acak</strong></label>
                     <input type="text" id="param-seed" placeholder="kosong = acak" inputmode="numeric">
+                </div>
+                <div class="param mc-only">
+                    <label>Jumlah Replikasi (N) <strong id="val-mc-n">100</strong></label>
+                    <input type="range" id="mc-n" min="10" max="1000" step="10" value="100">
                 </div>
             </section>
 
@@ -127,20 +135,7 @@
                     <div><span id="stat-arrived">0</span>Datang</div>
                     <div><span id="stat-served">0</span>Dilayani</div>
                     <div><span id="stat-rejected">0</span>Ditolak</div>
-                    <div><span id="stat-avgwait">0.0</span>Tunggu (m)</div>
-                </div>
-            </section>
-
-            <!-- Legenda -->
-            <section class="legend live-only">
-                <h2>Legenda</h2>
-                <div class="legend-grid">
-                    <div><span class="dot empty"></span> Kursi Kosong</div>
-                    <div><span class="dot amber"></span> Kursi Terisi</div>
-                    <div><span class="dot table-pinggir"></span> Meja Tepi Atas</div>
-                    <div><span class="dot table-tengah"></span> Meja Tengah</div>
-                    <div><span class="dot socket"></span> Meja ⚡ Colokan</div>
-                    <div><span class="dot socket-user"></span> Butuh Colokan</div>
+                    <div><span id="stat-avgwait">0.0 menit</span>Rerata Tunggu</div>
                 </div>
             </section>
 
@@ -166,91 +161,20 @@
             <div class="chart-box"><canvas id="chart-queue"></canvas></div>
         </div>
         <div>
-            <h2>Histogram Waktu Tunggu</h2>
+            <h2>Histogram Waktu Tunggu (min)</h2>
             <div class="chart-box"><canvas id="chart-waithist"></canvas></div>
         </div>
         <div>
-            <h2>Ukuran Rombongan: Empiris vs ZT-Poisson</h2>
+            <h2>Ukuran Rombongan</h2>
             <div class="chart-box"><canvas id="chart-grouphist"></canvas></div>
         </div>
     </section>
 
-    <!-- Grafik Monte Carlo -->
-    <section class="charts mc-charts mc-only">
-        <div>
-            <h2>Sebaran Okupansi Puncak antar-Run</h2>
-            <div class="chart-box"><canvas id="chart-mc-peak"></canvas></div>
-        </div>
-        <div>
-            <h2>Sebaran Laju Penolakan antar-Run</h2>
-            <div class="chart-box"><canvas id="chart-mc-rej"></canvas></div>
-        </div>
-    </section>
 
-    <!-- Penjelasan Model -->
-    <section class="model live-only">
-        <h2 class="section-title">Model Stokastik</h2>
-        <div class="model-grid">
-
-            <div class="model-item">
-                <h3>1. Kedatangan (Poisson)</h3>
-                <p class="desc">Laju kedatangan rombongan fluktuatif, memuncak saat jam makan siang (12:00).</p>
-                <div class="formula">$$\lambda(t) = \lambda_{\text{base}} \left(1 + A \cdot e^{-\frac{(t - t_{\text{peak}})^2}{2\sigma^2}}\right)$$</div>
-                <ul class="notation">
-                    <li>$\lambda(t)$ : Laju kedatangan pada waktu $t$ (rombongan/menit)</li>
-                    <li>$\lambda_{\text{base}}$ : Laju kedatangan dasar minimum</li>
-                    <li>$A$ : Faktor pengali puncak kedatangan</li>
-                    <li>$t_{\text{peak}} = 12\!:\!00$ : Waktu puncak</li>
-                    <li>$\sigma = 60$ menit : Lebar deviasi standar puncak</li>
-                </ul>
-            </div>
-
-            <div class="model-item">
-                <h3>2. Pemilihan Meja (Multinomial Logit)</h3>
-                <p class="desc">Rombongan memilih meja berdasarkan utilitas gabungan: posisi tepi, ketersediaan colokan, dan keramaian sekitar.</p>
-                <div class="formula">$$P(\text{meja}_j) = \frac{e^{U_j}}{\sum_k e^{U_k}}$$</div>
-                <ul class="notation">
-                    <li>$U_j = \beta_e \mathbf{1}_{\text{tepi}} + \beta_t \mathbf{1}_{\text{atas}} + \beta_s \mathbf{1}_{\text{colokan}} - \beta_c \cdot n_{\text{tetangga}}$</li>
-                    <li>$\beta_e$ : Bonus tepi (slider)</li>
-                    <li>$\beta_t$ : Bonus tepi atas vs tepi bawah</li>
-                    <li>$\beta_s$ : Bonus colokan (hanya tepi bawah, kol 2 &amp; 7)</li>
-                    <li>$\beta_c$ : Penalti per meja tetangga terisi</li>
-                    <li>Penalti dikurangi 70% jika <em>tidak ada</em> meja sepi (fallback)</li>
-                    <li>30% rombongan membawa laptop → prioritaskan colokan</li>
-                </ul>
-            </div>
-
-            <div class="model-item">
-                <h3>3. Ukuran Rombongan (ZT-Poisson)</h3>
-                <p class="desc">Tiap kedatangan adalah satu rombongan berukuran $G \in \{1,2,3,4\}$ menggunakan distribusi Zero-Truncated Poisson.</p>
-                <div class="formula">$$P(G=k) = \frac{e^{-\lambda_g}\,\lambda_g^k}{k!\,(1-e^{-\lambda_g})},\quad k \geq 1$$</div>
-                <ul class="notation">
-                    <li>$G$ : Banyak orang dalam satu rombongan</li>
-                    <li>$\lambda_g$ : Parameter Poisson ukuran rombongan (slider)</li>
-                    <li>$G$ ditrunkasi atas di 4 (kapasitas meja)</li>
-                    <li>Lebih natural dibanding Binomial untuk ukuran kelompok sosial</li>
-                </ul>
-            </div>
-
-            <div class="model-item">
-                <h3>4. Durasi Makan (Erlang)</h3>
-                <p class="desc">Durasi makan dimodelkan sebagai tiga fase berturut-turut (ambil makanan, makan, istirahat), masing-masing eksponensial.</p>
-                <div class="formula">$$T_{\text{makan}} \sim \text{Erlang}(3,\,\mu) = \sum_{i=1}^{3} \text{Exp}\!\left(\tfrac{3}{\mu}\right)$$</div>
-                <ul class="notation">
-                    <li>$T_{\text{makan}}$ : Durasi total makan (menit)</li>
-                    <li>$k = 3$ : Jumlah fase (tetap)</li>
-                    <li>$\mu$ : Rata-rata durasi total makan (slider)</li>
-                    <li>Lebih realistis dari Eksponensial — jarang terlalu singkat</li>
-                    <li>Minimum $10$ menit (batas bawah)</li>
-                </ul>
-            </div>
-
-        </div>
-    </section>
 
     <footer>Tugas Proyek Pemodelan &amp; Simulasi Stokastik &mdash; UGM</footer>
 
-    <script src="app.js"></script>
+    <script src="app.js?v=2"></script>
 </body>
 
 </html>
