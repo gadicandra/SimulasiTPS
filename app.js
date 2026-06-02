@@ -89,12 +89,12 @@ class Simulation {
     constructor() {
         this.params = {
             arrival: 2.0,  // λ base (romb/mnt)
-            peak: 3.0,  // pengali puncak
+            peak: 2.0,  // pengali puncak
             sellerBonus: 2.0,  // bonus daya tarik meja tepi atas (dekat penjual)
-            socketBonus: 3.2,  // bonus daya tarik meja colokan
+            socketBonus: 4.0,  // bonus daya tarik meja colokan
             duration: 20,   // rata-rata durasi makan (mnt), Erlang(3)
-            group: 1.5,  // λ ZT-Poisson ukuran rombongan
-            maxQueue: 15,   // kapasitas antrian (bisa diubah)
+            group: 2,  // λ ZT-Poisson ukuran rombongan
+            maxQueue: 2,   // kapasitas antrian (bisa diubah)
             rows: 4,
             cols: 10
         };
@@ -319,6 +319,53 @@ function histogram(values, nbins, min, max) {
     return { counts, edges, w };
 }
 
+// ─── Palet semantik & util sorotan ─────────────────────────────────────────────
+const C = {
+    green: [16, 185, 129],   // lengang / aman
+    amber: [245, 158, 11],   // ramai / waspada
+    red: [239, 68, 68],    // kritis / penuh
+    blue: [59, 130, 246],   // tepi atas (dekat penjual)
+    socket: [251, 191, 36],   // colokan (samakan dgn ikon ⚡)
+    gray: [148, 163, 184]    // netral
+};
+const rgba = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
+const lerp = (a, b, t) => a + (b - a) * t;
+const mix = (c1, c2, t) => [Math.round(lerp(c1[0], c2[0], t)), Math.round(lerp(c1[1], c2[1], t)), Math.round(lerp(c1[2], c2[2], t))];
+
+// Skala panas hijau→amber→merah untuk t ∈ [0,1]
+function heat(t) {
+    t = Math.max(0, Math.min(1, t));
+    return t < 0.5 ? mix(C.green, C.amber, t * 2) : mix(C.amber, C.red, (t - 0.5) * 2);
+}
+
+// Warna okupansi berdasarkan persen terisi
+function occColor(v) {
+    if (v >= 90) return rgba(C.red);
+    if (v >= 70) return rgba(C.amber);
+    return rgba(C.green);
+}
+
+const argmax = arr => arr.reduce((bi, v, i, a) => (v > a[bi] ? i : bi), 0);
+
+// Plugin: pita zona okupansi (waspada 70–90%, kritis ≥90%) di latar grafik
+const occZonesPlugin = {
+    id: 'occZones',
+    beforeDatasetsDraw(chart) {
+        const y = chart.scales.y, area = chart.chartArea;
+        if (!y || !area) return;
+        const ctx = chart.ctx;
+        const band = (lo, hi, color) => {
+            const yTop = y.getPixelForValue(hi), yBot = y.getPixelForValue(lo);
+            ctx.save();
+            ctx.fillStyle = color;
+            ctx.fillRect(area.left, yTop, area.right - area.left, yBot - yTop);
+            ctx.restore();
+        };
+        band(70, 90, rgba(C.amber, 0.08));
+        band(90, 100, rgba(C.red, 0.10));
+    }
+};
+
 // ─── Renderer ─────────────────────────────────────────────────────────────────
 class Renderer {
     constructor(canvas, sim) {
@@ -520,29 +567,52 @@ class Charts {
         }
         this.arrival = new Chart(document.getElementById('chart-arrival'), {
             type: 'line',
-            data: { labels: aLabels, datasets: [{ data: aData, borderColor: '#000', backgroundColor: 'rgba(0,0,0,0.05)', fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0.4 }] },
+            data: {
+                labels: aLabels, datasets: [{
+                    data: aData, borderColor: '#000', backgroundColor: 'rgba(0,0,0,0.05)',
+                    fill: true, borderWidth: 1.5, tension: 0.4,
+                    // Sorot titik puncak (jam siang) dengan penanda merah
+                    pointRadius: ctx => ctx.dataIndex === argmax(ctx.dataset.data) ? 5 : 0,
+                    pointBackgroundColor: rgba(C.red),
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 1.5
+                }]
+            },
             options: base
         });
 
-        // Grafik Okupansi
+        // Grafik Okupansi — garis berganti warna mengikuti zona, puncak ditandai
         this.occ = new Chart(document.getElementById('chart-occupancy'), {
             type: 'line',
-            data: { labels: [], datasets: [{ data: [], borderColor: '#000', backgroundColor: 'rgba(0,0,0,0.04)', fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0.3 }] },
-            options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, min: 0, max: 100 } } }
+            data: {
+                labels: [], datasets: [{
+                    data: [], borderColor: rgba(C.green), backgroundColor: 'rgba(0,0,0,0.03)',
+                    fill: true, borderWidth: 2, tension: 0.3,
+                    segment: { borderColor: ctx => occColor(ctx.p1.parsed.y) },
+                    pointRadius: ctx => ctx.dataIndex === argmax(ctx.dataset.data) ? 5 : 0,
+                    pointBackgroundColor: ctx => occColor(ctx.parsed?.y ?? 0),
+                    pointBorderColor: '#fff',
+                    pointBorderWidth: 1.5
+                }]
+            },
+            options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, min: 0, max: 100 } } },
+            plugins: [occZonesPlugin]
         });
 
-        // Grafik penggunaan per tipe meja
+        // Grafik penggunaan per tipe meja — warna sesuai makna; bar terlaris ditonjolkan
+        const stypeBase = [C.blue, C.socket, C.gray];
         this.stype = new Chart(document.getElementById('chart-seattype'), {
             type: 'bar',
             data: {
                 labels: ['Tepi Atas', 'Colokan', 'Tengah/Bawah'],
                 datasets: [{
                     data: [0, 0, 0],
-                    backgroundColor: [
-                        'rgba(100,100,100,0.6)',
-                        'rgba(100,100,100,0.5)',
-                        'rgba(100,100,100,0.4)'
-                    ],
+                    backgroundColor: ctx => {
+                        const top = argmax(ctx.dataset.data);
+                        return rgba(stypeBase[ctx.dataIndex], ctx.dataIndex === top ? 0.95 : 0.4);
+                    },
+                    borderColor: ctx => rgba(stypeBase[ctx.dataIndex]),
+                    borderWidth: ctx => ctx.dataIndex === argmax(ctx.dataset.data) ? 2 : 0,
                     borderRadius: 3
                 }]
             },
@@ -556,7 +626,7 @@ class Charts {
                 labels: [],
                 datasets: [
                     { label: 'Antre (org)', data: [], borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.08)', fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0.3, yAxisID: 'y' },
-                    { label: 'Ditolak (kum.)', data: [], borderColor: '#f87171', borderWidth: 1.5, pointRadius: 0, tension: 0.3, yAxisID: 'y1' }
+                    { label: 'Ditolak (kum.)', data: [], borderColor: rgba(C.red), backgroundColor: rgba(C.red, 0.10), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.3, yAxisID: 'y1' }
                 ]
             },
             options: {
@@ -570,23 +640,39 @@ class Charts {
             }
         });
 
-        // Histogram waktu tunggu
+        // Histogram waktu tunggu — gradien hijau→merah (makin lama menunggu makin merah)
         this.waitHist = new Chart(document.getElementById('chart-waithist'), {
             type: 'bar',
-            data: { labels: [], datasets: [{ data: [], backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 2 }] },
+            data: {
+                labels: [], datasets: [{
+                    data: [],
+                    backgroundColor: ctx => {
+                        const n = ctx.dataset.data.length;
+                        return rgba(heat(n > 1 ? ctx.dataIndex / (n - 1) : 0), 0.85);
+                    },
+                    borderRadius: 2
+                }]
+            },
             options: base
         });
 
-        // Histogram ukuran rombongan (empiris)
+        // Histogram ukuran rombongan (empiris) — modus (paling sering) disorot
         this.groupHist = new Chart(document.getElementById('chart-grouphist'), {
             type: 'bar',
             data: {
                 labels: ['1', '2', '3', '4'],
                 datasets: [
-                    { label: 'Empiris', data: [0, 0, 0, 0], backgroundColor: 'rgba(100,100,100,0.6)', borderRadius: 2 }
+                    {
+                        label: 'Empiris', data: [0, 0, 0, 0], borderRadius: 2,
+                        backgroundColor: ctx => {
+                            const top = argmax(ctx.dataset.data);
+                            const any = ctx.dataset.data.some(v => v > 0);
+                            return rgba(any && ctx.dataIndex === top ? C.blue : C.gray, any && ctx.dataIndex === top ? 0.95 : 0.45);
+                        }
+                    }
                 ]
             },
-            options: { ...base, plugins: { legend: legendOpt } }
+            options: base
         });
 
         // Monte Carlo
@@ -697,16 +783,21 @@ class Charts {
     }
 
     showMC(peaks, rejs) {
-        const fill = (chart, vals, suffix) => {
+        const fill = (chart, vals, suffix, colorBy) => {
             const min = Math.min(...vals), max = Math.max(...vals);
             const { counts, edges, w } = histogram(vals, 10, min, max + (max === min ? 1 : 0.0001));
             const dec = w < 1 ? 1 : 0;
             chart.data.labels = edges.map(e => e.toFixed(dec) + suffix);
             chart.data.datasets[0].data = counts;
+            // Warnai tiap batang menurut nilai (tengah bin) — sorot rentang yang berisiko
+            chart.data.datasets[0].backgroundColor = edges.map(e => colorBy(e + w / 2));
             chart.resize(); chart.update();
         };
-        fill(this.mcPeak, peaks, '%');
-        fill(this.mcRej, rejs, '%');
+        // Okupansi puncak: pakai ambang zona (≥90% merah, ≥70% amber)
+        fill(this.mcPeak, peaks, '%', occColor);
+        // Laju penolakan: 0% hijau → makin tinggi makin merah (skala thd maks run)
+        const rejMax = Math.max(...rejs, 1);
+        fill(this.mcRej, rejs, '%', v => rgba(heat(v / rejMax), 0.85));
     }
 
     resizeMC() { this.mcPeak.resize(); this.mcRej.resize(); }
