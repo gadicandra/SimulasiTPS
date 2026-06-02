@@ -93,7 +93,7 @@ class Simulation {
             sellerBonus: 2.0,  // bonus daya tarik meja tepi atas (dekat penjual)
             socketBonus: 4.0,  // bonus daya tarik meja colokan
             duration: 20,   // rata-rata durasi makan (mnt), Erlang(3)
-            group: 2,  // λ ZT-Poisson ukuran rombongan
+            group: 2.0,  // λ ZT-Poisson ukuran rombongan
             maxQueue: 2,   // kapasitas antrian (bisa diubah)
             rows: 4,
             cols: 10
@@ -211,14 +211,21 @@ class Simulation {
             this.totalGroups++;
             this.totalArr += size;
 
-            // Durasi makan: Erlang(3, duration) — lebih realistis, tidak terlalu pendek
-            const dur = Math.max(10, Rand.erlang(3, this.params.duration));
+            // Durasi makan: Erlang(3, duration) dengan pelacakan 3 fase
+            const rate = 3 / this.params.duration;
+            let p1 = Rand.exp(rate), p2 = Rand.exp(rate), p3 = Rand.exp(rate);
+            const sum = p1 + p2 + p3;
+            if (sum < 10) {
+                const scale = 10 / sum;
+                p1 *= scale; p2 *= scale; p3 *= scale;
+            }
+            const dur = p1 + p2 + p3;
 
             const group = {
                 id: this.totalGroups,
                 size,
                 color: GROUP_COLORS[this.totalGroups % GROUP_COLORS.length],
-                dur,
+                dur, phases: [p1, p2, p3],
                 seats: [], seatedAt: null, queuedAt: null
             };
 
@@ -319,63 +326,157 @@ function histogram(values, nbins, min, max) {
     return { counts, edges, w };
 }
 
-// ─── Palet semantik & util sorotan ─────────────────────────────────────────────
-const C = {
-    green: [16, 185, 129],   // lengang / aman
-    amber: [245, 158, 11],   // ramai / waspada
-    red: [239, 68, 68],    // kritis / penuh
-    blue: [59, 130, 246],   // tepi atas (dekat penjual)
-    socket: [251, 191, 36],   // colokan (samakan dgn ikon ⚡)
-    gray: [148, 163, 184]    // netral
-};
-const rgba = (c, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
-const lerp = (a, b, t) => a + (b - a) * t;
-const mix = (c1, c2, t) => [Math.round(lerp(c1[0], c2[0], t)), Math.round(lerp(c1[1], c2[1], t)), Math.round(lerp(c1[2], c2[2], t))];
-
-// Skala panas hijau→amber→merah untuk t ∈ [0,1]
-function heat(t) {
-    t = Math.max(0, Math.min(1, t));
-    return t < 0.5 ? mix(C.green, C.amber, t * 2) : mix(C.amber, C.red, (t - 0.5) * 2);
-}
-
-// Warna okupansi berdasarkan persen terisi
-function occColor(v) {
-    if (v >= 90) return rgba(C.red);
-    if (v >= 70) return rgba(C.amber);
-    return rgba(C.green);
-}
-
-const argmax = arr => arr.reduce((bi, v, i, a) => (v > a[bi] ? i : bi), 0);
-
-// Plugin: pita zona okupansi (waspada 70–90%, kritis ≥90%) di latar grafik
-const occZonesPlugin = {
-    id: 'occZones',
-    beforeDatasetsDraw(chart) {
-        const y = chart.scales.y, area = chart.chartArea;
-        if (!y || !area) return;
-        const ctx = chart.ctx;
-        const band = (lo, hi, color) => {
-            const yTop = y.getPixelForValue(hi), yBot = y.getPixelForValue(lo);
-            ctx.save();
-            ctx.fillStyle = color;
-            ctx.fillRect(area.left, yTop, area.right - area.left, yBot - yTop);
-            ctx.restore();
-        };
-        band(70, 90, rgba(C.amber, 0.08));
-        band(90, 100, rgba(C.red, 0.10));
-    }
-};
-
 // ─── Renderer ─────────────────────────────────────────────────────────────────
 class Renderer {
     constructor(canvas, sim) {
         this.c = canvas;
         this.ctx = canvas.getContext('2d');
         this.sim = sim;
+        this.animating = {};
         this.resize();
         // Setel ulang ukuran buffer mengosongkan kanvas, jadi gambar ulang.
         // Penting saat rotasi layar di HP/tablet agar denah kantin tidak hilang.
         window.addEventListener('resize', () => { this.resize(); this.draw(); });
+    }
+
+    resetAnimations() {
+        this.animating = {};
+    }
+
+    getPath(seatId) {
+        const { rows, cols } = this.sim.params;
+        const pad = Math.max(14, Math.min(40, this.W * 0.05));
+        const counterH = 30;
+        const padTop = pad + counterH + 10;
+        const cw = this.W - pad * 2;
+        const ch = this.H - pad - padTop;
+        const cellW = cw / cols;
+        const normalGap = ch * 0.02;
+        const cellBaseH = (ch - 2 * normalGap) / 4;
+
+        const rowY = [];
+        rowY[0] = padTop + cellBaseH / 2;
+        rowY[1] = rowY[0] + cellBaseH / 2 + normalGap + cellBaseH / 2;
+        rowY[2] = rowY[1] + cellBaseH;
+        rowY[3] = rowY[2] + cellBaseH / 2 + normalGap + cellBaseH / 2;
+
+        const tW = cellW * 0.3, tH = cellBaseH * 0.55;
+        const sr = Math.min(cellW, cellBaseH) * 0.09;
+
+        const seat = this.sim.seats[seatId];
+        const r = seat.row, c = seat.col, s = seat.pos;
+        const cx = pad + c * cellW + cellW / 2;
+        const cy = rowY[r];
+        const offX = tW / 2 + sr + 3;
+        const gap = tH * 0.28;
+
+        const sx = (s < 2) ? cx - offX : cx + offX;
+        const sy = (s % 2 === 0) ? cy - gap : cy + gap;
+
+        const vx = pad + (s < 2 ? c : c + 1) * cellW;
+
+        const yAisle1 = (rowY[0] + rowY[1]) / 2;
+        const yAisle2 = (rowY[2] + rowY[3]) / 2;
+        const aisleY = r < 2 ? yAisle1 : yAisle2;
+
+        return [
+            { x: this.W + 20, y: this.H / 2 },
+            { x: this.W - 5, y: this.H / 2 },
+            { x: this.W - 5, y: aisleY },
+            { x: vx, y: aisleY },
+            { x: vx, y: sy },
+            { x: sx, y: sy }
+        ];
+    }
+
+    updateAnimations(simDt) {
+        if (!this.animating) this.animating = {};
+
+        for (const seat of this.sim.seats) {
+            if (seat.occupied) {
+                const key = seat.person.group.id + '_' + seat.id;
+                if (!this.animating[key]) {
+                    const targetPath = this.getPath(seat.id);
+                    this.animating[key] = {
+                        groupId: seat.person.group.id,
+                        seatId: seat.id,
+                        color: seat.person.color,
+                        state: 'entering',
+                        phase: 0,
+                        x: targetPath[0].x,
+                        y: targetPath[0].y,
+                        leaveTime: seat.person.group.seatedAt + seat.person.group.dur
+                    };
+                }
+            }
+        }
+
+        for (const key in this.animating) {
+            const p = this.animating[key];
+            const seat = this.sim.seats[p.seatId];
+            const stillHere = seat.occupied && seat.person.group.id === p.groupId;
+
+            if (!stillHere && p.state !== 'leaving') {
+                p.state = 'leaving';
+            }
+        }
+
+        // Set constant fast speed for everyone (walk in and walk out the same speed)
+        // bounded to a very fast pace so they never become "ghosts"
+        const v_fast = (this.H + this.W) / 3;
+
+        for (const key in this.animating) {
+            const p = this.animating[key];
+            const targetPath = this.getPath(p.seatId);
+            const lastIdx = targetPath.length - 1;
+
+            if (p.state === 'seated') {
+                p.x = targetPath[lastIdx].x;
+                p.y = targetPath[lastIdx].y;
+                continue;
+            }
+
+            let distToMove = v_fast * simDt;
+
+            if (p.state === 'entering') {
+                while (distToMove > 0 && p.phase < lastIdx) {
+                    const target = targetPath[p.phase + 1];
+                    const d = Math.hypot(target.x - p.x, target.y - p.y);
+                    if (distToMove >= d) {
+                        p.x = target.x; p.y = target.y;
+                        distToMove -= d;
+                        p.phase++;
+                    } else {
+                        if (d > 0) {
+                            p.x += (target.x - p.x) / d * distToMove;
+                            p.y += (target.y - p.y) / d * distToMove;
+                        }
+                        distToMove = 0;
+                    }
+                }
+                if (p.phase === lastIdx) p.state = 'seated';
+            }
+            else if (p.state === 'leaving') {
+                while (distToMove > 0 && p.phase > 0) {
+                    const target = targetPath[p.phase - 1];
+                    const d = Math.hypot(target.x - p.x, target.y - p.y);
+                    if (distToMove >= d) {
+                        p.x = target.x; p.y = target.y;
+                        distToMove -= d;
+                        p.phase--;
+                    } else {
+                        if (d > 0) {
+                            p.x += (target.x - p.x) / d * distToMove;
+                            p.y += (target.y - p.y) / d * distToMove;
+                        }
+                        distToMove = 0;
+                    }
+                }
+                if (p.phase === 0) {
+                    delete this.animating[key];
+                }
+            }
+        }
     }
 
     resize() {
@@ -470,14 +571,6 @@ class Renderer {
                 ctx.beginPath();
                 ctx.roundRect(cx - tW / 2, cy - tH / 2, tW, tH, 3);
                 ctx.fill();
-
-                // Ikon colokan ⚡
-                if (r === 3 && SOCKET_COLS.includes(c)) {
-                    ctx.fillStyle = '#fbbf24';
-                    ctx.font = `bold ${Math.max(8, tH * 0.55)}px sans-serif`;
-                    ctx.textAlign = 'center';
-                    ctx.fillText('⚡', cx, cy + tH * 0.22);
-                }
             }
         }
 
@@ -496,24 +589,73 @@ class Renderer {
 
                 for (let s = 0; s < 4; s++) {
                     const [sx, sy] = positions[s];
-                    const seat = this.sim.seats[ti * 4 + s];
                     ctx.beginPath();
                     ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+                    ctx.fillStyle = '#e8e8e8';
+                    ctx.fill();
+                    ctx.strokeStyle = '#999';
+                    ctx.lineWidth = 0.8;
+                    ctx.stroke();
+
+                    const seat = this.sim.seats[ti * 4 + s];
                     if (seat.occupied) {
-                        ctx.fillStyle = seat.person.color;
-                        ctx.fill();
-                        ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-                        ctx.lineWidth = 1;
-                        ctx.stroke();
-                    } else {
-                        ctx.fillStyle = '#e8e8e8';
-                        ctx.fill();
-                        ctx.strokeStyle = '#999';
-                        ctx.lineWidth = 0.8;
-                        ctx.stroke();
+                        const animKey = seat.person.group.id + '_' + seat.id;
+                        const anim = this.animating[animKey];
+                        if (anim && anim.state === 'seated') {
+                            const group = seat.person.group;
+                            const t = this.sim.time - group.seatedAt;
+                            const [p1, p2, p3] = group.phases;
+
+                            if (t >= p1) {
+                                const plateX = (s < 2) ? cx - tW * 0.25 : cx + tW * 0.25;
+                                const py = (s % 2 === 0) ? cy - tH * 0.15 : cy + tH * 0.15;
+                                const plateR = sr * 0.7;
+
+                                ctx.beginPath();
+                                ctx.arc(plateX, py, plateR, 0, Math.PI * 2);
+
+                                if (t < p1 + p2) {
+                                    ctx.fillStyle = '#ffffff';
+                                    ctx.fill();
+                                    ctx.strokeStyle = 'rgba(0,0,0,0.2)';
+                                    ctx.lineWidth = 0.5;
+                                    ctx.stroke();
+                                } else {
+                                    ctx.fillStyle = 'rgba(255,255,255,0.3)';
+                                    ctx.fill();
+                                    ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+                                    ctx.lineWidth = 0.5;
+                                    ctx.stroke();
+                                }
+                            }
+                        }
                     }
                 }
             }
+        }
+
+        // Gambar ulang ikon colokan ⚡ agar posisinya menimpa piring (z-index)
+        for (let c = 0; c < cols; c++) {
+            if (SOCKET_COLS.includes(c)) {
+                const cx = pad + c * cellW + cellW / 2;
+                const cy = rowY[3];
+                ctx.fillStyle = '#fbbf24';
+                ctx.font = `bold ${Math.max(8, tH * 0.55)}px sans-serif`;
+                ctx.textAlign = 'center';
+                ctx.fillText('⚡', cx, cy + tH * 0.22);
+            }
+        }
+
+        // Draw animated people
+        for (const key in this.animating) {
+            const p = this.animating[key];
+            ctx.beginPath();
+            ctx.arc(p.x, p.y, sr, 0, Math.PI * 2);
+            ctx.fillStyle = p.color;
+            ctx.fill();
+            ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+            ctx.lineWidth = 1;
+            ctx.stroke();
         }
 
         // Antrian — titik berwarna per orang
@@ -541,6 +683,35 @@ class Renderer {
     }
 }
 
+// ─── Helper warna chart ─────────────────────────────────────────────────────────
+// Warna okupansi berbasis ambang kepadatan: hijau (lega) → kuning (sibuk) → merah (penuh)
+function occColor(v, alpha) {
+    const c = v >= 90 ? [220, 38, 38] : v >= 70 ? [245, 158, 11] : [16, 185, 129];
+    return alpha == null ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
+}
+
+function lerp(a, b, t) {
+    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+}
+
+// Gradien hijau → kuning → merah untuk skala severity (0 = baik, 1 = buruk)
+function gradColor(frac, alpha = 0.85) {
+    frac = Math.max(0, Math.min(1, frac));
+    const c = frac < 0.5
+        ? lerp([16, 185, 129], [245, 158, 11], frac / 0.5)
+        : lerp([245, 158, 11], [220, 38, 38], (frac - 0.5) / 0.5);
+    return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha})`;
+}
+
+// Sorot titik puncak pada dataset (untuk menandai jam tersibuk λ(t))
+function isPeakPoint(ctx) {
+    const d = ctx.dataset.data;
+    if (!d || !d.length) return false;
+    let max = -Infinity;
+    for (const p of d) { const y = (p && p.y != null) ? p.y : p; if (y > max) max = y; }
+    return (ctx.parsed ? ctx.parsed.y : (ctx.raw && ctx.raw.y)) === max;
+}
+
 // ─── Charts ───────────────────────────────────────────────────────────────────
 class Charts {
     constructor(sim) {
@@ -558,61 +729,78 @@ class Charts {
             display: true,
             labels: { color: '#555', font: { size: 9 }, boxWidth: 8 }
         };
+        const timeScale = {
+            type: 'linear', min: START, max: END,
+            ticks: { stepSize: 60, color: '#000', font: { size: 9 }, callback: v => sim.timeStr(v) },
+            grid: { color: 'rgba(0,0,0,0.06)' }
+        };
 
-        // Grafik λ(t)
-        const aLabels = [], aData = [];
+        // Skala-y khusus okupansi (0–100%)
+        const occYScale = {
+            ...base.scales.y, min: 0, max: 100,
+            ticks: { ...base.scales.y.ticks, callback: v => v + '%' }
+        };
+
+        // Grafik λ(t) — kurva amber, puncak jam makan siang ditandai titik merah
+        const aData = [];
         for (let t = START; t <= END; t += 10) {
-            aLabels.push(sim.timeStr(t));
-            aData.push(sim.lambda(t));
+            aData.push({ x: t, y: sim.lambda(t) });
         }
         this.arrival = new Chart(document.getElementById('chart-arrival'), {
             type: 'line',
             data: {
-                labels: aLabels, datasets: [{
-                    data: aData, borderColor: '#000', backgroundColor: 'rgba(0,0,0,0.05)',
-                    fill: true, borderWidth: 1.5, tension: 0.4,
-                    // Sorot titik puncak (jam siang) dengan penanda merah
-                    pointRadius: ctx => ctx.dataIndex === argmax(ctx.dataset.data) ? 5 : 0,
-                    pointBackgroundColor: rgba(C.red),
-                    pointBorderColor: '#fff',
-                    pointBorderWidth: 1.5
+                datasets: [{
+                    data: aData,
+                    borderColor: '#f59e0b',
+                    backgroundColor: 'rgba(245,158,11,0.12)',
+                    fill: true, borderWidth: 2, tension: 0.4,
+                    pointRadius: ctx => isPeakPoint(ctx) ? 4 : 0,
+                    pointHoverRadius: ctx => isPeakPoint(ctx) ? 5 : 0,
+                    pointBackgroundColor: '#dc2626',
+                    pointBorderColor: '#fff', pointBorderWidth: 1.5
                 }]
             },
-            options: base
+            options: {
+                ...base,
+                scales: {
+                    x: timeScale,
+                    y: { ...base.scales.y, title: { display: true, text: 'romb/mnt', color: '#888', font: { size: 9 } } }
+                }
+            }
         });
 
-        // Grafik Okupansi — garis berganti warna mengikuti zona, puncak ditandai
+        // Grafik Okupansi — warna ruas mengikuti kepadatan (hijau→kuning→merah)
         this.occ = new Chart(document.getElementById('chart-occupancy'), {
             type: 'line',
             data: {
-                labels: [], datasets: [{
-                    data: [], borderColor: rgba(C.green), backgroundColor: 'rgba(0,0,0,0.03)',
-                    fill: true, borderWidth: 2, tension: 0.3,
-                    segment: { borderColor: ctx => occColor(ctx.p1.parsed.y) },
-                    pointRadius: ctx => ctx.dataIndex === argmax(ctx.dataset.data) ? 5 : 0,
-                    pointBackgroundColor: ctx => occColor(ctx.parsed?.y ?? 0),
-                    pointBorderColor: '#fff',
-                    pointBorderWidth: 1.5
+                datasets: [{
+                    data: [],
+                    borderColor: '#10b981',
+                    borderWidth: 2, fill: true, tension: 0.3, pointRadius: 0,
+                    segment: {
+                        borderColor: c => occColor(c.p1.parsed.y),
+                        backgroundColor: c => occColor(c.p1.parsed.y, 0.12)
+                    }
                 }]
             },
-            options: { ...base, scales: { ...base.scales, y: { ...base.scales.y, min: 0, max: 100 } } },
-            plugins: [occZonesPlugin]
+            options: {
+                ...base,
+                scales: { x: timeScale, y: occYScale }
+            }
         });
 
-        // Grafik penggunaan per tipe meja — warna sesuai makna; bar terlaris ditonjolkan
-        const stypeBase = [C.blue, C.socket, C.gray];
+        // Grafik penggunaan per tipe meja
         this.stype = new Chart(document.getElementById('chart-seattype'), {
             type: 'bar',
             data: {
                 labels: ['Tepi Atas', 'Colokan', 'Tengah/Bawah'],
                 datasets: [{
                     data: [0, 0, 0],
-                    backgroundColor: ctx => {
-                        const top = argmax(ctx.dataset.data);
-                        return rgba(stypeBase[ctx.dataIndex], ctx.dataIndex === top ? 0.95 : 0.4);
-                    },
-                    borderColor: ctx => rgba(stypeBase[ctx.dataIndex]),
-                    borderWidth: ctx => ctx.dataIndex === argmax(ctx.dataset.data) ? 2 : 0,
+                    backgroundColor: [
+                        'rgba(245,158,11,0.85)', // Tepi Atas — dekat penjual
+                        'rgba(59,130,246,0.85)', // Colokan
+                        'rgba(156,163,175,0.75)' // Tengah/Bawah
+                    ],
                     borderRadius: 3
                 }]
             },
@@ -623,53 +811,36 @@ class Charts {
         this.queue = new Chart(document.getElementById('chart-queue'), {
             type: 'line',
             data: {
-                labels: [],
                 datasets: [
                     { label: 'Antre (org)', data: [], borderColor: '#60a5fa', backgroundColor: 'rgba(96,165,250,0.08)', fill: true, borderWidth: 1.5, pointRadius: 0, tension: 0.3, yAxisID: 'y' },
-                    { label: 'Ditolak (kum.)', data: [], borderColor: rgba(C.red), backgroundColor: rgba(C.red, 0.10), fill: true, borderWidth: 2, pointRadius: 0, tension: 0.3, yAxisID: 'y1' }
+                    { label: 'Ditolak (kum.)', data: [], borderColor: '#f87171', borderWidth: 1.5, pointRadius: 0, tension: 0.3, yAxisID: 'y1' }
                 ]
             },
             options: {
                 ...base,
                 plugins: { legend: legendOpt },
                 scales: {
-                    x: base.scales.x,
+                    x: timeScale,
                     y: { ...base.scales.y, position: 'left', min: 0 },
                     y1: { ...base.scales.y, position: 'right', min: 0, grid: { display: false } }
                 }
             }
         });
 
-        // Histogram waktu tunggu — gradien hijau→merah (makin lama menunggu makin merah)
+        // Histogram waktu tunggu
         this.waitHist = new Chart(document.getElementById('chart-waithist'), {
             type: 'bar',
-            data: {
-                labels: [], datasets: [{
-                    data: [],
-                    backgroundColor: ctx => {
-                        const n = ctx.dataset.data.length;
-                        return rgba(heat(n > 1 ? ctx.dataIndex / (n - 1) : 0), 0.85);
-                    },
-                    borderRadius: 2
-                }]
-            },
+            data: { labels: [], datasets: [{ data: [], backgroundColor: 'rgba(0,0,0,0.5)', borderRadius: 2 }] },
             options: base
         });
 
-        // Histogram ukuran rombongan (empiris) — modus (paling sering) disorot
+        // Histogram ukuran rombongan (empiris)
         this.groupHist = new Chart(document.getElementById('chart-grouphist'), {
             type: 'bar',
             data: {
                 labels: ['1', '2', '3', '4'],
                 datasets: [
-                    {
-                        label: 'Empiris', data: [0, 0, 0, 0], borderRadius: 2,
-                        backgroundColor: ctx => {
-                            const top = argmax(ctx.dataset.data);
-                            const any = ctx.dataset.data.some(v => v > 0);
-                            return rgba(any && ctx.dataIndex === top ? C.blue : C.gray, any && ctx.dataIndex === top ? 0.95 : 0.45);
-                        }
-                    }
+                    { label: 'Empiris', data: [0, 0, 0, 0], backgroundColor: GROUP_COLORS.slice(0, 4), borderRadius: 3 }
                 ]
             },
             options: base
@@ -690,20 +861,22 @@ class Charts {
 
     updateArrival() {
         const d = [];
-        for (let t = START; t <= END; t += 10) d.push(this.sim.lambda(t));
+        for (let t = START; t <= END; t += 10) d.push({ x: t, y: this.sim.lambda(t) });
         this.arrival.data.datasets[0].data = d;
         this.arrival.update('none');
     }
 
     updateOcc() {
         const h = this.sim.occHistory;
-        const step = Math.max(1, Math.floor(h.length / 60));
-        const labels = [], data = [];
+        const step = Math.max(1, Math.floor(h.length / 100));
+        const data = [];
         for (let i = 0; i < h.length; i += step) {
-            labels.push(this.sim.timeStr(h[i].t));
-            data.push(Math.round(h[i].v * 100));
+            data.push({ x: h[i].t, y: Math.round(h[i].v * 100) });
         }
-        this.occ.data.labels = labels;
+        if (h.length > 0 && (h.length - 1) % step !== 0) {
+            const last = h[h.length - 1];
+            data.push({ x: last.t, y: Math.round(last.v * 100) });
+        }
         this.occ.data.datasets[0].data = data;
         this.occ.update('none');
     }
@@ -721,14 +894,17 @@ class Charts {
 
     updateQueue() {
         const h = this.sim.occHistory;
-        const step = Math.max(1, Math.floor(h.length / 60));
-        const labels = [], q = [], rej = [];
+        const step = Math.max(1, Math.floor(h.length / 100));
+        const q = [], rej = [];
         for (let i = 0; i < h.length; i += step) {
-            labels.push(this.sim.timeStr(h[i].t));
-            q.push(h[i].q);
-            rej.push(h[i].rej);
+            q.push({ x: h[i].t, y: h[i].q });
+            rej.push({ x: h[i].t, y: h[i].rej });
         }
-        this.queue.data.labels = labels;
+        if (h.length > 0 && (h.length - 1) % step !== 0) {
+            const last = h[h.length - 1];
+            q.push({ x: last.t, y: last.q });
+            rej.push({ x: last.t, y: last.rej });
+        }
         this.queue.data.datasets[0].data = q;
         this.queue.data.datasets[1].data = rej;
         this.queue.update('none');
@@ -746,6 +922,8 @@ class Charts {
         const { counts, edges, w } = histogram(wt, 8, 0, max);
         this.waitHist.data.labels = edges.map(e => Math.round(e) + '–' + Math.round(e + w));
         this.waitHist.data.datasets[0].data = counts;
+        // Bar makin merah seiring waktu tunggu makin lama
+        this.waitHist.data.datasets[0].backgroundColor = edges.map(e => gradColor((e + w / 2) / max));
         this.waitHist.update('none');
     }
 
@@ -762,14 +940,12 @@ class Charts {
     }
 
     resetOcc() {
-        this.occ.data.labels = [];
         this.occ.data.datasets[0].data = [];
         this.occ.update('none');
 
         this.stype.data.datasets[0].data = [0, 0, 0];
         this.stype.update('none');
 
-        this.queue.data.labels = [];
         this.queue.data.datasets[0].data = [];
         this.queue.data.datasets[1].data = [];
         this.queue.update('none');
@@ -783,21 +959,22 @@ class Charts {
     }
 
     showMC(peaks, rejs) {
-        const fill = (chart, vals, suffix, colorBy) => {
+        const fill = (chart, vals, suffix, colorer) => {
             const min = Math.min(...vals), max = Math.max(...vals);
             const { counts, edges, w } = histogram(vals, 10, min, max + (max === min ? 1 : 0.0001));
             const dec = w < 1 ? 1 : 0;
             chart.data.labels = edges.map(e => e.toFixed(dec) + suffix);
             chart.data.datasets[0].data = counts;
-            // Warnai tiap batang menurut nilai (tengah bin) — sorot rentang yang berisiko
-            chart.data.datasets[0].backgroundColor = edges.map(e => colorBy(e + w / 2));
+            chart.data.datasets[0].backgroundColor = edges.map(e => colorer(e, edges));
             chart.resize(); chart.update();
         };
-        // Okupansi puncak: pakai ambang zona (≥90% merah, ≥70% amber)
-        fill(this.mcPeak, peaks, '%', occColor);
-        // Laju penolakan: 0% hijau → makin tinggi makin merah (skala thd maks run)
-        const rejMax = Math.max(...rejs, 1);
-        fill(this.mcRej, rejs, '%', v => rgba(heat(v / rejMax), 0.85));
+        // Okupansi puncak: warnai per ambang kepadatan (run yang sering penuh = merah)
+        fill(this.mcPeak, peaks, '%', e => occColor(e, 0.85));
+        // Laju penolakan: makin tinggi = makin merah (relatif terhadap rentang antar-run)
+        fill(this.mcRej, rejs, '%', (e, edges) => {
+            const lo = edges[0], hi = edges[edges.length - 1];
+            return gradColor(hi > lo ? (e - lo) / (hi - lo) : 0);
+        });
     }
 
     resizeMC() { this.mcPeak.resize(); this.mcRej.resize(); }
@@ -830,7 +1007,12 @@ window.addEventListener('DOMContentLoaded', () => {
         if (!sim.running) return;
         const now = performance.now(), dt = now - (sim.lastTick || now);
         sim.lastTick = now;
+
+        const prevSimTime = sim.time;
         sim.update(dt);
+        const simDt = sim.time - prevSimTime;
+
+        renderer.updateAnimations(simDt);
         renderer.draw();
         ui();
         if (++frame % 30 === 0) { charts.updateOcc(); charts.updateStype(); charts.updateLiveExtras(); }
@@ -855,6 +1037,7 @@ window.addEventListener('DOMContentLoaded', () => {
         $('btn-play').textContent = '▶';
         applySeed();
         sim.reset();
+        renderer.resetAnimations();
         charts.resetOcc();
         charts.updateArrival();
         ui();
