@@ -45,8 +45,6 @@ main {
     margin: 0 auto;
     padding: 1.5rem 3rem;
     display: grid;
-    /* minmax(0, …) lets the track shrink below the canvas's intrinsic width;
-       without it the canvas forces the column wider than the viewport. */
     grid-template-columns: minmax(0, 1fr) 260px;
     gap: 3rem;
     align-items: stretch;
