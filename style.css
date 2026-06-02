@@ -1,0 +1,427 @@
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    font-family: 'Inter', sans-serif;
+    background: #fff;
+    color: #000;
+    line-height: 1.5;
+}
+
+/* ── Header ─────────────────────────────────────────────────────────────── */
+header {
+    text-align: center;
+    padding: 1.5rem 1rem 0.5rem;
+}
+header h1 { font-size: 1.4rem; font-weight: 700; }
+header p  { font-size: 0.8rem; color: #666; margin-top: 0.25rem; }
+
+.mode-toggle {
+    display: inline-flex;
+    gap: 2px;
+    margin-top: 0.75rem;
+    background: #fff;
+    border: 1px solid #e2e4e8;
+    border-radius: 8px;
+    padding: 3px;
+}
+.mode {
+    background: transparent;
+    border: none;
+    color: #888;
+    padding: 0.4rem 0.9rem;
+    border-radius: 6px;
+    font-size: 0.78rem;
+    cursor: pointer;
+}
+.mode.active { background: #111; color: #fff; }
+
+/* ── Mode visibility ─────────────────────────────────────────────────────── */
+body:not(.mc) .mc-only { display: none; }
+body.mc .live-only      { display: none; }
+
+/* ── Layout ──────────────────────────────────────────────────────────────── */
+main {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 1.5rem 3rem;
+    display: grid;
+    /* minmax(0, …) lets the track shrink below the canvas's intrinsic width;
+       without it the canvas forces the column wider than the viewport. */
+    grid-template-columns: minmax(0, 1fr) 260px;
+    gap: 3rem;
+    align-items: stretch;
+}
+.main-content {
+    display: flex;
+    flex-direction: column;
+    gap: 3rem;
+}
+h2 { font-size: 0.8rem;  font-weight: 600; margin-bottom: 0.5rem; }
+h3 { font-size: 0.8rem;  margin-bottom: 0.3rem; }
+
+/* ── Canvas ──────────────────────────────────────────────────────────────── */
+#canteen-canvas { width: 100%; max-width: 100%; display: block; }
+
+/* ── Controls bar ────────────────────────────────────────────────────────── */
+.controls-bar {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-top: -25px;
+    flex-wrap: wrap;
+}
+.time { font-size: 1.1rem; font-weight: 700; min-width: 45px; }
+button {
+    background: transparent;
+    border: 1px solid #ccc;
+    color: #000;
+    border-radius: 4px;
+    padding: 0.3rem 0.5rem;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 0.8rem;
+}
+button:hover { background: #f0f0f0; }
+.speed-group { display: flex; gap: 2px; }
+.speed {
+    background: transparent;
+    border: none;
+    color: #aaa;
+    padding: 0.25rem 0.4rem;
+    border-radius: 3px;
+    font-size: 0.72rem;
+    cursor: pointer;
+}
+.speed.active { background: #111; color: #fff; }
+
+/* Progress bar */
+.progress {
+    flex: 1;
+    height: 4px;
+    background: #e2e4e8;
+    border-radius: 2px;
+    min-width: 80px;
+}
+.progress-fill {
+    height: 100%;
+    width: 0%;
+    background: #111;
+    border-radius: 2px;
+    transition: width 0.3s;
+}
+
+/* ── Sidebar ─────────────────────────────────────────────────────────────── */
+.sidebar {
+    display: flex;
+    flex-direction: column;
+    padding-top: 46px;
+}
+.sidebar section { margin-bottom: 1.5rem; }
+.sidebar section:last-child { margin-bottom: 0; }
+
+/* Section divider */
+.sidebar section h2 {
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #888;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 0.35rem;
+    margin-bottom: 0.75rem;
+}
+
+/* ── Sliders & params ────────────────────────────────────────────────────── */
+.param { margin-bottom: 0.85rem; }
+.param label { font-size: 0.72rem; display: block; margin-bottom: 0.15rem; }
+.param strong { font-weight: 700; }
+
+/* Badge distribusi kecil di label */
+.tag-dist {
+    display: inline-block;
+    font-size: 0.6rem;
+    font-weight: 600;
+    background: #f0f0f0;
+    border: 1px solid #ddd;
+    border-radius: 3px;
+    padding: 0 4px;
+    color: #555;
+    vertical-align: middle;
+    margin-left: 2px;
+}
+
+input[type="range"] {
+    width: 100%; height: 3px; appearance: none;
+    background: #ddd; border-radius: 2px;
+    outline: none; cursor: pointer;
+}
+input[type="range"]::-webkit-slider-thumb {
+    appearance: none; width: 12px; height: 12px;
+    background: #111; border-radius: 50%; border: 2px solid #fff;
+}
+input[type="range"]::-moz-range-thumb {
+    width: 12px; height: 12px;
+    background: #111; border-radius: 50%; border: 2px solid #fff;
+}
+
+/* Seed input */
+#param-seed {
+    width: 100%;
+    background: #fff;
+    border: 1px solid #d8dadf;
+    color: #000;
+    border-radius: 4px;
+    padding: 0.3rem 0.5rem;
+    font-family: inherit;
+    font-size: 0.78rem;
+    outline: none;
+}
+#param-seed::placeholder { color: #aaa; }
+#param-seed:focus { border-color: #111; }
+
+/* ── Stats ───────────────────────────────────────────────────────────────── */
+.stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; }
+.stats div { text-align: center; padding: 0.3rem 0; font-size: 0.62rem; }
+.stats span { display: block; font-size: 0.95rem; font-weight: 700; }
+
+/* ── Legend ──────────────────────────────────────────────────────────────── */
+.legend .legend-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.3rem 0.5rem;
+}
+.legend .legend-grid div {
+    font-size: 0.7rem;
+    color: #444;
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+.dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+.dot.amber        { background: #fb923c; }
+.dot.empty        { background: #fff; border: 1px solid #999; }
+.dot.table-pinggir { background: #555; border-radius: 2px; width: 6px; height: 12px; }
+.dot.table-tengah  { background: #1a1a1a; border-radius: 2px; width: 6px; height: 14px; }
+.dot.socket        { background: #fbbf24; border-radius: 2px; width: 10px; height: 10px; }
+.dot.socket-user   { background: #fbbf24; border-radius: 50%; border: 1.5px solid #fb923c; }
+
+/* ── Charts ──────────────────────────────────────────────────────────────── */
+.charts {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 3rem 2.5rem;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1.25rem;
+}
+.charts > div {
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid #ececec;
+    border-radius: 10px;
+    padding: 1rem 1rem 0.75rem;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+}
+.charts > div h2 {
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: #444;
+    margin-bottom: 0.5rem;
+    letter-spacing: 0.2px;
+    border-bottom: none;
+    text-transform: none;
+}
+.chart-box { height: 170px; position: relative; }
+.chart-box canvas { width: 100% !important; height: 100% !important; }
+
+.mc-charts { grid-template-columns: repeat(2, 1fr); }
+
+/* ── Model cards ─────────────────────────────────────────────────────────── */
+.model {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0.5rem 3rem 2.5rem;
+}
+.section-title {
+    font-size: 0.95rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    color: #111;
+    margin-bottom: 1.25rem;
+    padding-bottom: 0.6rem;
+    border-bottom: 2px solid #111;
+}
+.model-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1.25rem;
+}
+.model-item {
+    display: flex;
+    flex-direction: column;
+    background: #fff;
+    border: 1px solid #ececec;
+    border-radius: 10px;
+    padding: 1.1rem 1.1rem 1rem;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.02);
+}
+.model-item h3 {
+    font-size: 0.78rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+    margin-bottom: 0.6rem;
+    border-bottom: 1px solid #eee;
+    padding-bottom: 0.5rem;
+    color: #111;
+}
+.model-item .desc {
+    font-size: 0.72rem;
+    color: #555;
+    line-height: 1.5;
+    margin-bottom: 0.6rem;
+    min-height: 3rem;
+}
+.formula {
+    font-size: 0.85rem;
+    margin: 0.6rem 0 0.9rem;
+    padding: 0.75rem 0.5rem;
+    background: #fafafa;
+    border-radius: 6px;
+    text-align: center;
+    overflow-x: auto;
+    overflow-y: hidden;
+}
+.notation {
+    list-style: none;
+    padding: 0;
+    font-size: 0.68rem;
+    line-height: 1.65;
+    color: #444;
+    margin-top: auto;
+}
+.notation li::before {
+    content: '·';
+    margin-right: 0.35rem;
+    color: #888;
+}
+
+/* ── Monte Carlo panel ───────────────────────────────────────────────────── */
+.mc-area { padding-top: 1rem; }
+.mc-note {
+    font-size: 0.78rem;
+    color: #444;
+    margin-bottom: 1rem;
+    line-height: 1.6;
+}
+.run-btn {
+    width: 100%;
+    background: #111;
+    border: 1px solid #111;
+    color: #fff;
+    font-weight: 600;
+    padding: 0.5rem;
+    margin-top: 0.25rem;
+}
+.run-btn:hover    { background: #333; }
+.run-btn:disabled { opacity: 0.5; cursor: default; }
+.mc-meta {
+    font-size: 0.7rem;
+    color: #555;
+    margin: 0.75rem 0;
+    min-height: 0.9rem;
+}
+.mc-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.75rem;
+}
+.mc-table th,
+.mc-table td {
+    text-align: right;
+    padding: 0.4rem 0.5rem;
+    border-bottom: 1px solid #eee;
+}
+.mc-table th:first-child,
+.mc-table td:first-child { text-align: left; color: #555; }
+.mc-table th { color: #555; font-weight: 600; font-size: 0.7rem; }
+.mc-table td { color: #000; font-variant-numeric: tabular-nums; }
+.mc-table td.muted { text-align: center; color: #aaa; }
+
+/* ── Footer ──────────────────────────────────────────────────────────────── */
+footer {
+    text-align: center;
+    padding: 1.5rem;
+    font-size: 0.7rem;
+    color: #888;
+}
+
+/* Scroll container so wide tables never blow out the layout on small screens */
+.table-scroll { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+
+/* ── Responsive ──────────────────────────────────────────────────────────── */
+
+/* Laptop / small desktop — trim the generous horizontal padding */
+@media (max-width: 1200px) {
+    main        { padding: 1.5rem 1.5rem; gap: 2rem; }
+    .charts     { padding: 0 1.5rem 2.5rem; grid-template-columns: repeat(2, 1fr); }
+    .model      { padding: 0.5rem 1.5rem 2.5rem; }
+    .model-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Tablet — stack the sidebar under the simulation, but tile its sections
+   so parameters use the full width instead of one tall column */
+@media (max-width: 900px) {
+    main        { grid-template-columns: minmax(0, 1fr); padding: 1rem; gap: 1.5rem; }
+    .sidebar    {
+        padding-top: 0;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 1rem 1.5rem;
+    }
+    .sidebar section { margin-bottom: 0; }
+    .charts     { grid-template-columns: repeat(2, 1fr); padding: 0 1rem 1.5rem; }
+    .mc-charts  { grid-template-columns: repeat(2, 1fr); }
+    .model      { padding: 0 1rem 1.5rem; }
+    .model-grid { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Phone — single column everywhere, tighter spacing, bigger touch targets */
+@media (max-width: 600px) {
+    header        { padding: 1.25rem 1rem 0.5rem; }
+    header h1     { font-size: 1.15rem; line-height: 1.3; }
+    header p      { font-size: 0.72rem; }
+
+    main          { gap: 1.25rem; }
+    .main-content { gap: 1.5rem; }
+
+    .sidebar      { grid-template-columns: 1fr; gap: 1.25rem; }
+
+    .charts       { grid-template-columns: 1fr; }
+    .mc-charts    { grid-template-columns: 1fr; }
+    .chart-box    { height: 200px; }
+    .model-grid   { grid-template-columns: 1fr; }
+
+    /* Wrap the control bar so speed buttons + progress don't get crushed */
+    .controls-bar { gap: 0.6rem 0.75rem; margin-top: -14px; }
+    .progress     { flex-basis: 100%; order: 5; }
+
+    /* Comfortable tap targets on coarse pointers */
+    .mode         { padding: 0.5rem 1rem; font-size: 0.8rem; }
+    button        { padding: 0.45rem 0.6rem; }
+    .speed        { padding: 0.4rem 0.55rem; }
+}
+
+/* Slightly larger slider thumbs wherever touch is the primary input */
+@media (pointer: coarse) {
+    input[type="range"] { height: 4px; }
+    input[type="range"]::-webkit-slider-thumb { width: 18px; height: 18px; }
+    input[type="range"]::-moz-range-thumb     { width: 18px; height: 18px; }
+}

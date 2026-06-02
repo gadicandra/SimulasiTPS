@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="id">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Simulasi Pengisian Tempat Duduk Kantin</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"
+        onload="renderMathInElement(document.body, {delimiters:[{left:'$$',right:'$$',display:true},{left:'$',right:'$',display:false}]});"></script>
+    <link rel="stylesheet" href="style.css">
+</head>
+
+<body>
+
+    <header>
+        <h1>Simulasi Pengisian Tempat Duduk Kantin SGLC dengan Model Stokastik</h1>
+        <div class="mode-toggle">
+            <button class="mode active" data-mode="live">Simulasi Langsung</button>
+            <button class="mode" data-mode="mc">Monte Carlo</button>
+        </div>
+    </header>
+
+    <main>
+        <div class="main-content">
+            <section class="canvas-section live-only" id="live-area">
+                <canvas id="canteen-canvas"></canvas>
+                <div class="controls-bar">
+                    <span class="time" id="time-display">08:00</span>
+                    <button id="btn-reset" title="Reset">⟲</button>
+                    <button id="btn-play" title="Play/Pause">▶</button>
+                    <div class="speed-group">
+                        <button class="speed active" data-speed="1">1×</button>
+                        <button class="speed" data-speed="3">3×</button>
+                        <button class="speed" data-speed="5">5×</button>
+                        <button class="speed" data-speed="10">10×</button>
+                    </div>
+                    <div class="progress">
+                        <div class="progress-fill" id="progress-fill"></div>
+                    </div>
+                </div>
+            </section>
+
+            <section class="mc-area mc-only" id="mc-area">
+                <h2>Monte Carlo &mdash; Replikasi</h2>
+                <p class="mc-note">Menjalankan banyak replikasi <em>headless</em> memakai parameter di panel samping,
+                    lalu melaporkan rata-rata &plusmn; 95% selang kepercayaan (CI). Ubah parameter atau seed lalu
+                    jalankan ulang untuk membandingkan.</p>
+                <button id="btn-mc-run" class="run-btn">Jalankan</button>
+                <p class="mc-meta" id="mc-meta"></p>
+                <div class="table-scroll">
+                    <table class="mc-table">
+                        <thead>
+                            <tr>
+                                <th>Metrik</th>
+                                <th>Rata-rata</th>
+                                <th>95% CI</th>
+                                <th>Std</th>
+                            </tr>
+                        </thead>
+                        <tbody id="mc-tbody">
+                            <tr>
+                                <td colspan="4" class="muted">Belum dijalankan.</td>
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+
+                <!-- Grafik Monte Carlo -->
+                <div class="charts mc-charts" style="margin-top: 2.5rem;">
+                    <div>
+                        <h2>Sebaran Okupansi Puncak antar-Run</h2>
+                        <div class="chart-box"><canvas id="chart-mc-peak"></canvas></div>
+                    </div>
+                    <div>
+                        <h2>Sebaran Laju Penolakan antar-Run</h2>
+                        <div class="chart-box"><canvas id="chart-mc-rej"></canvas></div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <aside class="sidebar">
+
+            <section>
+                <h2>Parameter</h2>
+                <div class="param">
+                    <label>Laju Kedatangan (λ) <strong id="val-arrival">2.0</strong> rombongan/min</label>
+                    <input type="range" id="param-arrival" min="0.5" max="4" step="0.1" value="2.0">
+                </div>
+                <div class="param">
+                    <label>Pengali Jam Siang <strong id="val-peak">2.0</strong>×</label>
+                    <input type="range" id="param-peak" min="1" max="6" step="0.1" value="3.0">
+                </div>
+                <div class="param">
+                    <label>Rata-rata Ukuran Rombongan (λ𝓰) <strong id="val-group">2.0</strong></label>
+                    <input type="range" id="param-group" min="0.5" max="3.5" step="0.1" value="1.5">
+                </div>
+                <div class="param">
+                    <label>Kapasitas Antrian <strong id="val-maxqueue">2</strong> rombongan</label>
+                    <input type="range" id="param-maxqueue" min="0" max="50" step="1" value="2">
+                </div>
+                <div class="param">
+                    <label>Bonus Tepi Atas (Dekat Penjual) <strong id="val-seller-bonus">2.0</strong></label>
+                    <input type="range" id="param-seller-bonus" min="0" max="5" step="0.1" value="2.0">
+                </div>
+                <div class="param">
+                    <label>Bonus Colokan <strong id="val-socket-bonus">4.0</strong></label>
+                    <input type="range" id="param-socket-bonus" min="0" max="5" step="0.1" value="4.0">
+                </div>
+                <div class="param">
+                    <label>Durasi Makan μ <strong id="val-duration">20</strong> mnt &nbsp;<span
+                            class="tag-dist">Erlang(3)</span></label>
+                    <input type="range" id="param-duration" min="10" max="60" step="1" value="20">
+                </div>
+                <div class="param">
+                    <label>Seed RNG <strong id="val-seed">acak</strong></label>
+                    <input type="text" id="param-seed" placeholder="kosong = acak" inputmode="numeric">
+                </div>
+                <div class="param mc-only">
+                    <label>Jumlah Replikasi (N) <strong id="val-mc-n">100</strong></label>
+                    <input type="range" id="mc-n" min="10" max="1000" step="10" value="100">
+                </div>
+            </section>
+
+            <!-- Statistik Live -->
+            <section class="live-only">
+                <h2>Statistik</h2>
+                <div class="stats">
+                    <div><span id="stat-occupancy">0%</span>Okupansi</div>
+                    <div><span id="stat-queue">0</span>Antrean</div>
+                    <div><span id="stat-arrived">0</span>Datang</div>
+                    <div><span id="stat-served">0</span>Dilayani</div>
+                    <div><span id="stat-rejected">0</span>Ditolak</div>
+                    <div><span id="stat-avgwait">0.0 menit</span>Rerata Tunggu</div>
+                </div>
+            </section>
+
+        </aside>
+    </main>
+
+    <!-- Grafik Live -->
+    <section class="charts live-only">
+        <div>
+            <h2>Laju Kedatangan λ(t)</h2>
+            <div class="chart-box"><canvas id="chart-arrival"></canvas></div>
+        </div>
+        <div>
+            <h2>Okupansi (%)</h2>
+            <div class="chart-box"><canvas id="chart-occupancy"></canvas></div>
+        </div>
+        <div>
+            <h2>Penggunaan per Tipe Meja</h2>
+            <div class="chart-box"><canvas id="chart-seattype"></canvas></div>
+        </div>
+        <div>
+            <h2>Dinamika Antrean</h2>
+            <div class="chart-box"><canvas id="chart-queue"></canvas></div>
+        </div>
+        <div>
+            <h2>Histogram Waktu Tunggu (min)</h2>
+            <div class="chart-box"><canvas id="chart-waithist"></canvas></div>
+        </div>
+        <div>
+            <h2>Ukuran Rombongan</h2>
+            <div class="chart-box"><canvas id="chart-grouphist"></canvas></div>
+        </div>
+    </section>
+
+
+
+    <footer>Tugas Proyek Pemodelan &amp; Simulasi Stokastik &mdash; UGM</footer>
+
+    <script src="app.js?v=3"></script>
+</body>
+
+</html>
