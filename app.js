@@ -1,11 +1,4 @@
 // Simulasi Pengisian Tempat Duduk Kantin — Model Stokastik (v2)
-// Perubahan utama:
-//   1. Durasi makan: Erlang(3) menggantikan Eksponensial murni
-//   2. Ukuran rombongan: Zero-Truncated Poisson menggantikan Binomial
-//   3. Pemilihan meja: Multinomial Logit (tepi/tengah, tepi-atas, colokan, keramaian)
-//   4. Rombongan 30% butuh colokan → prioritaskan tepi bawah col 2 & 7
-//   5. Kapasitas antrian sekarang bisa diatur via slider
-//   6. Perbaikan weightedChoice (epsilon guard)
 
 // ─── Konstanta ────────────────────────────────────────────────────────────────
 const START = 480;          // 08:00 dalam menit
@@ -42,8 +35,7 @@ const Rand = {
         return -Math.log(u) / rate;
     },
 
-    // Erlang(k, mean) = jumlah k Eksponensial(k/mean)
-    // Lebih realistis: durasi makan punya "fase" (ambil makanan, makan, ngobrol)
+    // Erlang(k, mean) = jumlah k Eksponensial(k/mean): durasi makan punya "fase" (tunggu, makan, ngobrol)
     erlang(k, mean) {
         const rate = k / mean;
         let sum = 0;
@@ -59,7 +51,6 @@ const Rand = {
     },
 
     // Zero-Truncated Poisson: G >= 1, maks 4 (kapasitas meja)
-    // Lebih natural untuk ukuran rombongan dibanding Binomial
     ztPoisson(lam) {
         let k;
         let iter = 0;
@@ -94,7 +85,7 @@ class Simulation {
             socketBonus: 4.0,  // bonus daya tarik meja colokan
             duration: 20,   // rata-rata durasi makan (mnt), Erlang(3)
             group: 2.0,  // λ ZT-Poisson ukuran rombongan
-            maxQueue: 2,   // kapasitas antrian (bisa diubah)
+            maxQueue: 2,   // kapasitas antrian
             rows: 4,
             cols: 10
         };
@@ -141,7 +132,7 @@ class Simulation {
         }
     }
 
-    // Pola kedatangan — Gaussian tunggal memuncak jam 12:00 (t=720)
+    // Pola kedatangan (Gaussian tunggal memuncak di t=720 atau jam 12.00)
     lambda(t) {
         const g = Math.exp(-Math.pow(t - 720, 2) / 7200);
         return this.params.arrival * (1 + (this.params.peak - 1) * g);
@@ -158,14 +149,13 @@ class Simulation {
             const free = tableSeats.filter(s => !s.occupied);
             if (free.length < size) continue;
 
-            const s0 = tableSeats[0]; // representatif untuk properti meja
+            const s0 = tableSeats[0];
             let u = 0;
 
-            // Tepi atas (baris 0): dekat penjual
+            // Tepi atas (baris 0 dekat penjual)
             if (s0.type === 'tepi') u += sellerBonus;
 
-            // Colokan (4 meja tepi bawah): bobot terpisah, bisa diatur via slider.
-            // Default socketBonus > sellerBonus → urutan: colokan > tepi atas > lainnya.
+            // Colokan (4 meja tepi bawah)
             if (s0.hasSocket) u += socketBonus;
 
             cand.push({ ti, free, u });
@@ -334,8 +324,6 @@ class Renderer {
         this.sim = sim;
         this.animating = {};
         this.resize();
-        // Setel ulang ukuran buffer mengosongkan kanvas, jadi gambar ulang.
-        // Penting saat rotasi layar di HP/tablet agar denah kantin tidak hilang.
         window.addEventListener('resize', () => { this.resize(); this.draw(); });
     }
 
@@ -421,8 +409,7 @@ class Renderer {
             }
         }
 
-        // Set constant fast speed for everyone (walk in and walk out the same speed)
-        // bounded to a very fast pace so they never become "ghosts"
+        // Set animation speed
         const v_fast = (this.H + this.W) / 3;
 
         for (const key in this.animating) {
@@ -544,7 +531,7 @@ class Renderer {
         ctx.textAlign = 'center';
         ctx.fillText('TEMPAT PEMBELIAN MAKANAN', W / 2, pad + 6 + counterH / 2 + 4);
 
-        // Meja tengah (baris 1 & 2 — digabung)
+        // Meja tengah (baris 1 & 2 digabung)
         for (let c = 0; c < cols; c++) {
             const cx = pad + c * cellW + cellW / 2;
             const mergedTop = rowY[1] - tH / 2;
@@ -634,7 +621,6 @@ class Renderer {
             }
         }
 
-        // Gambar ulang ikon colokan ⚡ agar posisinya menimpa piring (z-index)
         for (let c = 0; c < cols; c++) {
             if (SOCKET_COLS.includes(c)) {
                 const cx = pad + c * cellW + cellW / 2;
@@ -658,7 +644,7 @@ class Renderer {
             ctx.stroke();
         }
 
-        // Antrian — titik berwarna per orang
+        // Antrian
         const waiting = [];
         for (const g of this.sim.queue) {
             for (let k = 0; k < g.size; k++) waiting.push(g.color);
@@ -684,7 +670,6 @@ class Renderer {
 }
 
 // ─── Helper warna chart ─────────────────────────────────────────────────────────
-// Warna okupansi berbasis ambang kepadatan: hijau (lega) → kuning (sibuk) → merah (penuh)
 function occColor(v, alpha) {
     const c = v >= 90 ? [220, 38, 38] : v >= 70 ? [245, 158, 11] : [16, 185, 129];
     return alpha == null ? `rgb(${c[0]},${c[1]},${c[2]})` : `rgba(${c[0]},${c[1]},${c[2]},${alpha})`;
@@ -694,7 +679,6 @@ function lerp(a, b, t) {
     return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 
-// Gradien hijau → kuning → merah untuk skala severity (0 = baik, 1 = buruk)
 function gradColor(frac, alpha = 0.85) {
     frac = Math.max(0, Math.min(1, frac));
     const c = frac < 0.5
@@ -703,7 +687,6 @@ function gradColor(frac, alpha = 0.85) {
     return `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${alpha})`;
 }
 
-// Sorot titik puncak pada dataset (untuk menandai jam tersibuk λ(t))
 function isPeakPoint(ctx) {
     const d = ctx.dataset.data;
     if (!d || !d.length) return false;
@@ -735,13 +718,12 @@ class Charts {
             grid: { color: 'rgba(0,0,0,0.06)' }
         };
 
-        // Skala-y khusus okupansi (0–100%)
         const occYScale = {
             ...base.scales.y, min: 0, max: 100,
             ticks: { ...base.scales.y.ticks, callback: v => v + '%' }
         };
 
-        // Grafik λ(t) — kurva amber, puncak jam makan siang ditandai titik merah
+        // Grafik λ(t)
         const aData = [];
         for (let t = START; t <= END; t += 10) {
             aData.push({ x: t, y: sim.lambda(t) });
@@ -769,7 +751,7 @@ class Charts {
             }
         });
 
-        // Grafik Okupansi — warna ruas mengikuti kepadatan (hijau→kuning→merah)
+        // Grafik Okupansi
         this.occ = new Chart(document.getElementById('chart-occupancy'), {
             type: 'line',
             data: {
@@ -922,7 +904,6 @@ class Charts {
         const { counts, edges, w } = histogram(wt, 8, 0, max);
         this.waitHist.data.labels = edges.map(e => Math.round(e) + '–' + Math.round(e + w));
         this.waitHist.data.datasets[0].data = counts;
-        // Bar makin merah seiring waktu tunggu makin lama
         this.waitHist.data.datasets[0].backgroundColor = edges.map(e => gradColor((e + w / 2) / max));
         this.waitHist.update('none');
     }
@@ -968,9 +949,7 @@ class Charts {
             chart.data.datasets[0].backgroundColor = edges.map(e => colorer(e, edges));
             chart.resize(); chart.update();
         };
-        // Okupansi puncak: warnai per ambang kepadatan (run yang sering penuh = merah)
         fill(this.mcPeak, peaks, '%', e => occColor(e, 0.85));
-        // Laju penolakan: makin tinggi = makin merah (relatif terhadap rentang antar-run)
         fill(this.mcRej, rejs, '%', (e, edges) => {
             const lo = edges[0], hi = edges[edges.length - 1];
             return gradColor(hi > lo ? (e - lo) / (hi - lo) : 0);
@@ -1050,7 +1029,6 @@ window.addEventListener('DOMContentLoaded', () => {
         sim.speed = +b.dataset.speed;
     }));
 
-    // Bind slider ke parameter simulasi
     const bind = (id, key, valId, dec) => {
         $(id).addEventListener('input', e => {
             sim.params[key] = +e.target.value;
